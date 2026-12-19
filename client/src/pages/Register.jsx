@@ -32,7 +32,7 @@ export default function Register() {
       {error && <p className="error">{error}</p>}
       <input name="name" placeholder="Name" required value={form.name} onChange={onChange} />
       <input name="email" type="email" placeholder="Email" required value={form.email} onChange={onChange} />
-      <input name="password" type="password" placeholder="Password" required minLength={6} value={form.password} onChange={onChange} />
+      <input name="password" type="password" placeholder="Password" required value={form.password} onChange={onChange} />
       <button disabled={loading}>{loading ? 'Creating account…' : 'Create account'}</button>
       <p>Have an account? <Link to="/login">Log in</Link></p>
     </form>
