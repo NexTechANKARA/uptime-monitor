@@ -8,6 +8,13 @@
     "start": "node server.js",
     "test": "jest --runInBand"
   },
+  "jest": {
+    "testEnvironment": "node",
+    "setupFilesAfterEnv": [
+      "./tests/setup.js"
+    ],
+    "testTimeout": 30000
+  },
   "keywords": [],
   "author": "",
   "license": "ISC",

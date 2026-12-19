@@ -37,26 +37,28 @@ function safeLookup(hostname, options, callback) {
 }
 
 // Redirects are not followed: a 3xx counts as up and can't lead to a private address
-function getStatus(url, signal) {
+function getStatus(url, signal, allowPrivate) {
   return new Promise((resolve, reject) => {
     const target = new URL(url);
     const host = target.hostname.replace(/^\[|\]$/g, '');
     // Node skips the lookup when the URL already holds an IP address
-    if (net.isIP(host) && isPrivate(host)) return reject(blockedError());
+    if (!allowPrivate && net.isIP(host) && isPrivate(host)) return reject(blockedError());
 
     const client = target.protocol === 'https:' ? https : http;
-    client.get(target, { signal, lookup: safeLookup, headers: { 'User-Agent': 'uptime-monitor' } }, (res) => {
+    const lookup = allowPrivate ? undefined : safeLookup;
+    client.get(target, { signal, lookup, headers: { 'User-Agent': 'uptime-monitor' } }, (res) => {
       resolve(res.statusCode);
       res.destroy(); // only the status matters; free the connection
     }).on('error', reject);
   });
 }
 
-async function ping(url) {
+// allowPrivate is for tests only; the checker never passes it
+async function ping(url, { allowPrivate = false } = {}) {
   const start = Date.now();
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   try {
-    const statusCode = await getStatus(url, signal);
+    const statusCode = await getStatus(url, signal, allowPrivate);
     const isUp = statusCode < 400; // 2xx and 3xx = up
     return {
       isUp,
