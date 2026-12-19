@@ -7,7 +7,7 @@ const ctrl = require('../controllers/monitorController');
 const idRule = param('id').isMongoId().withMessage('Invalid monitor id');
 const urlRule = (chain) => chain
   .isURL({ protocols: ['http', 'https'], require_protocol: true })
-  .withMessage('URL must start with http:// or https://');
+  .withMessage('URL must be a full web address with a domain, like https://example.com');
 
 router.use(auth);
 

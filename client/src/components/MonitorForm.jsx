@@ -8,7 +8,10 @@ export default function MonitorForm({ onCreated }) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const onChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
+  const onChange = (e) => {
+    setForm({ ...form, [e.target.name]: e.target.value });
+    setError('');
+  };
 
   const onSubmit = async (e) => {
     e.preventDefault();
