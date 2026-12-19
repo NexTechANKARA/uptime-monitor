@@ -55,3 +55,30 @@ exports.remove = async (req, res) => {
   ]);
   res.status(204).end();
 };
+
+const RANGES = { '24h': 24 * 60 * 60 * 1000, '7d': 7 * 24 * 60 * 60 * 1000 };
+
+exports.stats = async (req, res) => {
+  const monitor = await findOwned(req.params.id, req.userId); // ownership check first
+  const range = req.query.range || '24h';
+  const since = new Date(Date.now() - RANGES[range]);
+
+  const [row] = await Check.aggregate([
+    // aggregate() does not cast types, so pass a real ObjectId (monitor._id is one)
+    { $match: { monitor: monitor._id, checkedAt: { $gte: since } } },
+    { $group: {
+      _id: null,
+      total: { $sum: 1 },
+      up: { $sum: { $cond: ['$isUp', 1, 0] } },
+      // average only successful checks; $avg skips nulls
+      avgResponseMs: { $avg: { $cond: ['$isUp', '$responseTimeMs', null] } },
+    } },
+  ]);
+
+  res.json({
+    range,
+    totalChecks: row?.total || 0,
+    uptimePercent: row ? Math.round((row.up / row.total) * 10000) / 100 : null,
+    avgResponseMs: row?.avgResponseMs ? Math.round(row.avgResponseMs) : null,
+  });
+};

@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { body, param } = require('express-validator');
+const { body, param, query } = require('express-validator');
 const auth = require('../middleware/auth');
 const validate = require('../middleware/validate');
 const ctrl = require('../controllers/monitorController');
@@ -20,7 +20,10 @@ router.post('/', [
 ], validate, ctrl.create);
 
 router.get('/:id', idRule, validate, ctrl.getOne);
-// router.get('/:id/stats', idRule, validate, ctrl.stats); // added in Step 6
+router.get('/:id/stats', [
+  idRule,
+  query('range').optional().isString().isIn(['24h', '7d']).withMessage('range must be 24h or 7d'),
+], validate, ctrl.stats);
 
 router.patch('/:id', [
   idRule,
