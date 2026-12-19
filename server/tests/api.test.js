@@ -90,4 +90,12 @@ describe('monitors', () => {
     expect(res.status).toBe(200);
     expect(res.body.uptimePercent).toBeNull();
   });
+
+  test('stats with an unsupported range returns 400', async () => {
+    const token = await register();
+    const auth = { Authorization: `Bearer ${token}` };
+    const created = await request(app).post('/api/monitors').set(auth).send(monitor);
+    const res = await request(app).get(`/api/monitors/${created.body._id}/stats?range=1y`).set(auth);
+    expect(res.status).toBe(400);
+  });
 });
