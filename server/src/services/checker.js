@@ -14,7 +14,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Users choose the URLs, so never connect to our own machine or network (SSRF)
 const blocked = new net.BlockList();
-[['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16],
+[['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['192.0.0.0', 24],
   ['172.16.0.0', 12], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]]
   .forEach(([ip, bits]) => blocked.addSubnet(ip, bits));
 const publicV6 = new net.BlockList();
@@ -79,35 +79,33 @@ async function checkWithRetry(url) {
   return ping(url); // one retry filters out a single network blip
 }
 
-async function checkMonitor(monitor) {
-  const startedAt = Date.now();
+async function checkMonitor(monitor, tick) {
   const result = await checkWithRetry(monitor.url);
   const now = new Date();
+
+  // updateOne, not save(): don't overwrite edits the user made during the check.
+  // Every edit moves nextCheckAt, so matching it drops a result that is now stale.
+  const { matchedCount } = await Monitor.updateOne({ _id: monitor._id, nextCheckAt: monitor.nextCheckAt }, {
+    status: result.isUp ? 'UP' : 'DOWN',
+    lastCheckedAt: now,
+    lastResponseTimeMs: result.responseTimeMs,
+    // Count from the tick, minus half of one, so the next due tick finds it
+    nextCheckAt: new Date(tick + monitor.intervalMinutes * 60 * 1000 - 30 * 1000),
+  });
+  if (!matchedCount) return; // edited or deleted while we were checking
+
   await Check.create({ monitor: monitor._id, ...result, checkedAt: now });
 
-  // Open an incident only on the UP/PENDING -> DOWN flip, not on every failed check.
-  // Upsert: a URL edit resets status to PENDING while an incident may still be open.
-  if (!result.isUp && monitor.status !== 'DOWN') {
+  // Both writes are safe to repeat: one open incident while down, none while up
+  if (result.isUp) {
+    await Incident.updateMany({ monitor: monitor._id, resolvedAt: null }, { resolvedAt: now });
+  } else {
     await Incident.updateOne(
       { monitor: monitor._id, resolvedAt: null },
       { $setOnInsert: { startedAt: now, reason: result.error } },
       { upsert: true },
     );
   }
-  // Close the open incident when the site is up again (from DOWN, or PENDING after a URL edit)
-  if (result.isUp && monitor.status !== 'UP') {
-    await Incident.updateMany({ monitor: monitor._id, resolvedAt: null }, { resolvedAt: now });
-  }
-
-  // updateOne, not save(): don't overwrite edits the user made during the check.
-  // Matching the url too drops a stale result if the URL was changed meanwhile.
-  await Monitor.updateOne({ _id: monitor._id, url: monitor.url }, {
-    status: result.isUp ? 'UP' : 'DOWN',
-    lastCheckedAt: now,
-    lastResponseTimeMs: result.responseTimeMs,
-    // Count from the start, minus half a cron tick, so the next tick finds it due
-    nextCheckAt: new Date(startedAt + monitor.intervalMinutes * 60 * 1000 - 30 * 1000),
-  });
 }
 
 let running = false;
@@ -116,10 +114,11 @@ async function runDueChecks() {
   if (running) return; // previous run still going: skip instead of overlapping
   running = true;
   try {
+    const tick = Date.now();
     const due = await Monitor.find({ isActive: true, nextCheckAt: { $lte: new Date() } });
     for (let i = 0; i < due.length; i += BATCH_SIZE) {
       const batch = due.slice(i, i + BATCH_SIZE);
-      const results = await Promise.allSettled(batch.map(checkMonitor));
+      const results = await Promise.allSettled(batch.map((m) => checkMonitor(m, tick)));
       results.forEach((r, j) => {
         if (r.status === 'rejected') console.error(`Check failed for ${batch[j].url}:`, r.reason?.message);
       });
